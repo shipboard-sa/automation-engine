@@ -124,6 +124,34 @@ arbiter records a `crew:<source>` ownership hold that outranks automation
 rules. Toggling OFF releases the hold, returning the relay to automation
 control.
 
+## What's New
+
+### November 2026
+
+- **Offshore fault detection (live)** — monitor connectivity to upstream services; throttle polling and pause data sync when the vessel is offshore, resume automatically on return to coastal coverage.
+- **Mutual-watch service** — heartbeat exchange between the automation host and a companion PC; escalate through notifications when either side goes silent.
+- **Boat MCP server** — 22 read-only tools that let external AI assistants query engine state, signal values, history, and alarms without touching the running system.
+- **COLREGS collision watch** — AIS-based collision screening with CPA/TCPA thresholds; alerts the watch when a target enters the guard zone.
+- **AIS silent detection** — monitor fleet transponders and alert when a tracked vessel stops transmitting.
+- **Monotonic clock fix** — watchkeeper stage timers switched from wall clock to monotonic time, eliminating drift across NTP corrections and timezone changes.
+- **ntfy notification publisher** — persistent outbox with ntfy delivery; unacked emergencies escalate through multiple channels (push, SMS, re-send loop).
+- **Settings resolver + settings API** — tune signal thresholds and rule parameters at runtime without code changes; settings stored in the history database, exposed via REST.
+- **Deploy API + browser-based editors** — FastAPI deploy bridge that validates YAML, git-commits, and hot-reloads rules. Browser editors for I/O assignments, rules (sentence builder, condition-type coloring, step-by-step wizard), signals (type badges, live-value polling), and an audit-trail viewer.
+- **Watchdog crash-loop detection** — detect and report container restart loops instead of silently cycling.
+- **Notification debounce** — hold-time filter on forwarded alerts to suppress flapping notifications.
+
+### October 2026
+
+- **SMS escalation** — route emergency alerts to SMS via the vessel's LTE router; completes the push → SMS → re-send escalation chain.
+- **History database + read API** — time-series storage for signals, engine trends, and the audit trail; read API serves downstream consumers and the MCP server.
+- **Offshore watch builtin** — detect when the vessel leaves coastal connectivity and stage pre-configured actions (DNS blocking, sync pause, polling throttle).
+- **Bilge pump donut detection** — Hall-effect current donuts replace inline current measurement for bilge pump monitoring; supports cycling, long-run, and high-current alarm patterns.
+- **SocketCAN relay write** — NMEA 2000 relay control via SocketCAN transport, replacing the SignalK PUT path for lower latency.
+- **BMS-CAN auto-reset** — automatic recovery from battery management bus communication dropouts.
+- **Daily log digest** — built-in daily summary of engine activity and system events.
+- **Departure readiness check** — pre-departure checklist computation from live signal and rule state.
+- **Camera event scoping** — blackbox camera grabs scoped to security-relevant events only, reducing storage churn.
+
 ## Related repos
 
 | Repo | What |
