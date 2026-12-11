@@ -195,7 +195,7 @@
 <p>A sailboat at a dock or on the hook faces a basic question: is anyone aboard right now? The answer unlocks a tier of automatic behavior that would be intrusive or unsafe without it:</p>
 
 <ul>
-  <li><strong>Away deterrents.</strong> Nobody aboard for ten minutes &rarr; cameras arm, a greeting plays if someone steps onto the stern. The slip fence and anchor watch stay armed independently (they follow the mode tap, not presence), but the <em>response</em> escalates when nobody is there to respond in person.</li>
+  <li><strong>Away deterrents.</strong> Nobody aboard &rarr; cameras arm, a greeting plays if someone steps onto the stern. Nobody aboard means both crew phones off the boat Wi-Fi for ten minutes <em>and</em> no crew tap on the cockpit or anchor box for two hours. The slip fence and anchor watch stay armed independently (they follow the mode tap, not presence), but the <em>response</em> escalates when nobody is there to respond in person.</li>
   <li><strong>Doorbell.</strong> Crew aboard during the day, someone on the stern &rarr; a quiet notification and a snapshot, not a siren. If the companionway is closed and the A/C running, you cannot hear someone calling from the dock. Presence plus mode plus time of day picks the right response.</li>
   <li><strong>Anchor-box gate.</strong> The touchscreen anchor box can tap DOCK and MOTOR, but it cannot end a secured mode (DOCK&nbsp;&rarr;&nbsp;another, or ANCHOR&nbsp;&rarr;&nbsp;another) unless a crew phone is aboard. The box has no PIN; presence stands in for it. Without this gate, a stranger at the nav station could silence the theft fence.</li>
   <li><strong>Night-watch escalation.</strong> Crew aboard, night watch armed, intruder on the stern &rarr; EMERGENCY. Presence confirms you are asleep, not ashore.</li>
@@ -210,6 +210,8 @@
 <h2>The Signal</h2>
 
 <p>Each crew member's phone produces one boolean signal: <code>crew.lee_cell</code>, <code>crew.brownie_cell</code>. The rules engine checks it every 30 seconds. A phone that answered within the last ten minutes reads <strong>True</strong> (aboard). One that has not answered in ten minutes reads <strong>False</strong> (ashore). For the first ten minutes after the engine starts, the signal is <strong>Unknown</strong>&nbsp;&mdash;&nbsp;treated as not-aboard so that a restart does not briefly drop the away deterrents.</p>
+
+<p>A second input, <code>aboard.tap</code>, is set by a crew write from the cockpit or an anchor box: it holds true for two hours after a successful write (acks, resets, mode changes, night watch, or other crew actions). An automated write does not count. Nobody aboard is both phones False <em>and</em> <code>aboard.tap</code> False. This prevents the system from treating the boat as empty when a crew member left their phone below and is working in the cockpit.</p>
 
 <p>The ten-minute window exists because phones doze. A modern phone in a pocket or on a charger may not respond to every probe. The window is long enough that at least one successful check lands during a normal doze cycle, but short enough that presence tracks reality within a reasonable delay.</p>
 

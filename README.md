@@ -126,6 +126,17 @@ control.
 
 ## What's New
 
+### December 2026
+
+- **Anchor watch observability** — periodic state re-affirmation writes anchor watch state to history at fixed intervals, enabling overnight reconstruction of the full anchor-drag timeline; new `/api/state-series` endpoint serves the data.
+- **Active route overlay** — reads the active route from SignalK and renders it as a dashed line on the track page; clears automatically when navigation ends.
+- **AIS nav-status follow** — the engine auto-maintains the vessel's own AIS navigation status (moored, anchored, underway) based on mode taps, so the transponder stays correct without manual VHF DSC updates.
+- **Fuel filter time-to-change** — two new rules (NOTICE when the Racor element reaches a predicted replacement date, ALARM when it is imminent) derived from fuel flow rate and accumulated hours.
+- **Sticky acknowledgment** — when an alarm re-raises at the same severity while the crew's earlier ack is still valid, the ack carries forward instead of re-enunciating.
+- **Anti-gust windowing** — wind alarm thresholds now use a floor duration on rise and a cool-off period on the absolute threshold, preventing gusts from cycling the alarm.
+- **COLREGS boat-mode suppression** — collision watch automatically suppresses when the vessel is in ANCHOR or DOCK mode, reducing false alerts at rest.
+- **Crew presence tap input** — a second input (`aboard.tap`) from the cockpit or anchor box prevents false "nobody aboard" when a crew member's phone is below while they are on deck.
+
 ### November 2026
 
 - **Offshore fault detection (live)** — monitor connectivity to upstream services; throttle polling and pause data sync when the vessel is offshore, resume automatically on return to coastal coverage.
