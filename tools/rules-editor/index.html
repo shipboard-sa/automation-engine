@@ -604,7 +604,7 @@ body { padding-bottom: 3rem; }
   </div>
   <div class="builder-row">
     <label>Notify:</label>
-    <input type="text" id="newNotify" style="width:80%" placeholder="Lee, Brownie (empty = by severity)">
+    <input type="text" id="newNotify" style="width:80%" placeholder="Lee, Jane (empty = by severity)">
   </div>
   <div style="margin-top:0.75rem; display:flex; gap:0.5rem;">
     <button class="btn btn-primary" onclick="buildRule()">Preview YAML</button>
@@ -1864,7 +1864,7 @@ function renderWizActions(el) {
   html += `<div class="builder-row"><label>Inhibits:</label><input type="text" id="wiz-inhibits" style="width:80%" value="${esc(d.inhibits||'')}" placeholder="WF-XXX, WF-YYY"></div>`;
   html += `<div class="builder-row"><label>Inhibited by:</label><input type="text" id="wiz-inhibited-by" style="width:80%" value="${esc(d.inhibitedBy||'')}" placeholder="WF-ZZZ"></div>`;
   html += `<div class="builder-row"><label>Clear:</label><select id="wiz-clear"><option value="auto" ${d.clear==='auto'?'selected':''}>auto</option><option value="manual" ${d.clear==='manual'?'selected':''}>manual</option></select></div>`;
-  html += `<div class="builder-row"><label>Notify:</label><input type="text" id="wiz-notify" style="width:80%" value="${esc(d.notify||'')}" placeholder="Lee, Brownie (empty = by severity)"></div>`;
+  html += `<div class="builder-row"><label>Notify:</label><input type="text" id="wiz-notify" style="width:80%" value="${esc(d.notify||'')}" placeholder="Lee, Jane (empty = by severity)"></div>`;
   el.innerHTML = html;
 }
 

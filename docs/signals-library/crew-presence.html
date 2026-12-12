@@ -209,7 +209,7 @@
 
 <h2>The Signal</h2>
 
-<p>Each crew member's phone produces one boolean signal: <code>crew.lee_cell</code>, <code>crew.brownie_cell</code>. The rules engine checks it every 30 seconds. A phone that answered within the last ten minutes reads <strong>True</strong> (aboard). One that has not answered in ten minutes reads <strong>False</strong> (ashore). For the first ten minutes after the engine starts, the signal is <strong>Unknown</strong>&nbsp;&mdash;&nbsp;treated as not-aboard so that a restart does not briefly drop the away deterrents.</p>
+<p>Each crew member's phone produces one boolean signal: <code>crew.lee_cell</code>, <code>crew.jane_cell</code>. The rules engine checks it every 30 seconds. A phone that answered within the last ten minutes reads <strong>True</strong> (aboard). One that has not answered in ten minutes reads <strong>False</strong> (ashore). For the first ten minutes after the engine starts, the signal is <strong>Unknown</strong>&nbsp;&mdash;&nbsp;treated as not-aboard so that a restart does not briefly drop the away deterrents.</p>
 
 <p>A second input, <code>aboard.tap</code>, is set by a crew write from the cockpit or an anchor box: it holds true for two hours after a successful write (acks, resets, mode changes, night watch, or other crew actions). An automated write does not count. Nobody aboard is both phones False <em>and</em> <code>aboard.tap</code> False. This prevents the system from treating the boat as empty when a crew member left their phone below and is working in the cockpit.</p>
 
