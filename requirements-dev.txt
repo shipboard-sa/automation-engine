@@ -1,0 +1,8 @@
+# Purpose: Test dependencies of the rules engine.
+# Version: v1 (2026-12-12)
+# Scope: STANDALONE UTILITY
+# Architecture: rules engine.
+# Invocation: pip install -r requirements-dev.txt
+-r requirements.txt
+pytest==9.1.1
+httpx==0.28.1

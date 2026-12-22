@@ -1,0 +1,31 @@
+# Purpose: Example rules. All dry_run: they log what they would do and write no relay.
+# Version: v1 (2026-12-12)
+# Scope: STANDALONE UTILITY - example
+# Architecture: rules engine data.
+# Invocation: python -m engine run --data examples/runnable
+- id: WF-101
+  mode: dry_run
+  purpose: "Bilge high water"
+  if: {io.high_water: {is: true, for: 2s}}
+  do:
+    alarm: {severity: EMERGENCY}
+    message: "EMERGENCY High water in the bilge"
+
+- id: WF-201
+  mode: dry_run
+  purpose: "No cooling water while the engine runs: alarm, then stop unless acknowledged"
+  when: {sk.engine_rpm: {above: 500, for: 30s}}
+  if: {io.raw_water_flow: {is: false, for: 15s}}
+  do:
+    alarm: {severity: EMERGENCY}
+    message: "EMERGENCY Raw water flow lost - engine stops in 15 s unless acknowledged"
+    after_unacked: {in: 15s, do: {set: {io.engine_stop: on}}}
+  clear: manual
+
+- id: WF-215
+  mode: dry_run
+  purpose: "Run the engine room blower while the engine runs"
+  if: {sk.engine_rpm: {above: 300, for: 5s}}
+  do:
+    set: {io.blower: on}
+  clear: auto

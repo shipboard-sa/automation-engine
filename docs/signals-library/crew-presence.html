@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<!--
+Purpose: Signals how-to - Your Router Already Knows Who's Aboard.
+Version: v3 (2026-12-13) - v3: cut to a short how-to, with Lee. v2 (2026-12-12) - v2: series housekeeping (12-12 editorial rules and checked facts).
+Scope: PRODUCTION - part of the white paper series.
+Architecture: docs/signals-library/, standalone HTML.
+Invocation: n/a (reference doc)
+-->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Your boat&#x27;s router already knows which phones are connected. How to turn that list into aboard or ashore with no new hardware, and where it gets it wrong.">
+<title>Your Router Already Knows Who's Aboard</title>
+<style>
+  /* Palette: deep navy, warm white, sea-glass accent — a technical-marine feel */
+  :root {
+    --bg: #fafaf8;
+    --fg: #1a1a2e;
+    --muted: #5c5c70;
+    --accent: #2a7f8e;
+    --accent-light: #e4f2f4;
+    --border: #d4d4d8;
+    --code-bg: #f0f0ee;
+    --block-bg: #f5f5f2;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #161622;
+      --fg: #e4e4e8;
+      --muted: #9a9ab0;
+      --accent: #4ec4d4;
+      --accent-light: #1e2e32;
+      --border: #2e2e40;
+      --code-bg: #1e1e2e;
+      --block-bg: #1c1c2c;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #161622;
+    --fg: #e4e4e8;
+    --muted: #9a9ab0;
+    --accent: #4ec4d4;
+    --accent-light: #1e2e32;
+    --border: #2e2e40;
+    --code-bg: #1e1e2e;
+    --block-bg: #1c1c2c;
+    color-scheme: dark;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { font-size: 17px; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: 'Source Serif 4', 'Georgia', serif;
+    line-height: 1.72;
+    padding: 2.5rem 1.25rem 4rem;
+    max-width: 42rem;
+    margin: 0 auto;
+  }
+
+  /* — type — */
+  h1 {
+    font-family: 'Inter', 'Helvetica Neue', sans-serif;
+    font-size: 1.85rem;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+    margin-bottom: 0.4rem;
+  }
+  h2 {
+    font-family: 'Inter', 'Helvetica Neue', sans-serif;
+    font-size: 1.15rem;
+    font-weight: 650;
+    line-height: 1.3;
+    text-wrap: balance;
+    margin-top: 2.4rem;
+    margin-bottom: 0.6rem;
+    color: var(--accent);
+  }
+  p { margin-bottom: 1rem; }
+  .byline {
+    font-family: 'Inter', 'Helvetica Neue', sans-serif;
+    font-size: 0.82rem;
+    color: var(--muted);
+    margin-bottom: 2rem;
+  }
+  .lede {
+    font-size: 1.1rem;
+    color: var(--muted);
+    border-left: 3px solid var(--accent);
+    padding-left: 1rem;
+    margin-bottom: 1.8rem;
+  }
+  strong { font-weight: 650; }
+  em { font-style: italic; }
+
+  /* — code — */
+  code {
+    font-family: 'JetBrains Mono', 'Fira Code', monospace;
+    font-size: 0.84em;
+    background: var(--code-bg);
+    padding: 0.12em 0.35em;
+    border-radius: 3px;
+  }
+  pre {
+    background: var(--code-bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 1rem 1.2rem;
+    overflow-x: auto;
+    margin-bottom: 1.2rem;
+    line-height: 1.55;
+  }
+  pre code {
+    background: none;
+    padding: 0;
+    font-size: 0.82rem;
+  }
+
+  /* — callout box — */
+  .callout {
+    background: var(--accent-light);
+    border-left: 3px solid var(--accent);
+    padding: 0.9rem 1.1rem;
+    border-radius: 4px;
+    margin-bottom: 1.2rem;
+    font-size: 0.94rem;
+  }
+  .callout p:last-child { margin-bottom: 0; }
+
+  /* — diagram placeholder — */
+  .diagram-placeholder {
+    background: var(--block-bg);
+    border: 1px dashed var(--border);
+    border-radius: 6px;
+    padding: 1.8rem 1.2rem;
+    text-align: center;
+    color: var(--muted);
+    font-family: 'Inter', sans-serif;
+    font-size: 0.85rem;
+    margin-bottom: 1.4rem;
+  }
+
+  /* — lists — */
+  ul, ol { margin-left: 1.4rem; margin-bottom: 1rem; }
+  li { margin-bottom: 0.35rem; }
+
+  /* — table — */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-bottom: 1.4rem;
+    font-size: 0.92rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 0.5rem 0.7rem;
+    border-bottom: 1px solid var(--border);
+  }
+  th {
+    font-family: 'Inter', sans-serif;
+    font-weight: 600;
+    font-size: 0.84rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  /* — footer — */
+  .footer {
+    margin-top: 3rem;
+    padding-top: 1.2rem;
+    border-top: 1px solid var(--border);
+    font-size: 0.82rem;
+    color: var(--muted);
+    font-family: 'Inter', sans-serif;
+  }
+
+  @media (max-width: 480px) {
+    html { font-size: 16px; }
+    body { padding: 1.5rem 1rem 3rem; }
+    h1 { font-size: 1.5rem; }
+  }
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Source+Serif+4:ital,wght@0,400;0,600;1,400&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<!-- series-style: written by docs/build_series_toc.py, do not edit -->
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400;8..60,600;8..60,700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+:root{--bg:#faf9f6;--fg:#1a1a18;--fg-muted:#5e5c56;--surface:#fff;--border:#d8d5cd;--accent:#1a5276;--accent-light:#e4eef5;--rule-line:#c8c4ba;--font-display:'Source Serif 4',Georgia,serif;--font-body:'Inter',-apple-system,BlinkMacSystemFont,sans-serif;--font-mono:'JetBrains Mono',ui-monospace,monospace;--serif:var(--font-display);--sans:var(--font-body);--mono:var(--font-mono)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#131311;--fg:#d4d2cb;--fg-muted:#8a877e;--surface:#1c1b18;--border:#33312a;--accent:#5aa3d5;--accent-light:#172a38;--rule-line:#3a3830;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#131311;--fg:#d4d2cb;--fg-muted:#8a877e;--surface:#1c1b18;--border:#33312a;--accent:#5aa3d5;--accent-light:#172a38;--rule-line:#3a3830;color-scheme:dark}
+html body{background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:16px;line-height:1.72;max-width:712px;margin:0 auto;padding:48px 16px 64px}
+html body .wrapper,html body article,html body .container,html body main{max-width:680px;margin-left:auto;margin-right:auto;padding-left:0;padding-right:0}
+html body h1{font-family:var(--font-display);font-size:clamp(1.75rem,4vw,2.4rem);font-weight:700;line-height:1.2;letter-spacing:-.01em;text-align:left;color:var(--fg);margin:0 0 12px;border:0;padding:0}
+html body .byline{font-family:var(--font-body);font-size:.85rem;color:var(--fg-muted);text-align:left;margin:0 0 40px;padding:0;border:0;background:none}
+html body h2{font-family:var(--font-display);font-size:1.45rem;font-weight:700;line-height:1.25;color:var(--fg);text-align:left;margin:56px 0 16px;padding:24px 0 0;border:0;border-top:1px solid var(--rule-line)}
+html body h3{font-family:var(--font-display);font-size:1.15rem;font-weight:600;line-height:1.3;color:var(--fg);margin:36px 0 10px}
+html body p,html body li{font-size:1rem}
+html body p{margin:0 0 16px}
+html body .callout p,html body .callout li,html body table p{font-size:inherit}
+html body .series-toc h2{border-top:0;padding:0;margin:0 0 8px}
+html body .series-toc li{font-size:inherit}
+html body .author-note{max-width:680px;margin:48px auto 0;padding-top:16px;border-top:1px solid var(--rule-line);font-size:.9rem;color:var(--fg-muted)}
+</style>
+<!-- /series-style -->
+<!-- bok-figure-css --><style>
+.bok-fig{width:min(1100px,94vw);margin:1.8em 0 1.8em 50%;transform:translateX(-50%);padding:0}
+.bok-fig img{display:block;width:100%;height:auto;background:#fff;border:1px solid #ccc}
+.bok-fig figcaption{font-size:.85em;text-align:center;opacity:.75;margin-top:.5em}
+@media print{.bok-fig{width:100%;margin-left:0;transform:none;break-inside:avoid}}
+</style><!-- /bok-figure-css -->
+</head>
+<body>
+
+<h1>Your Router Already Knows Who's Aboard</h1>
+<p class="byline">Lee Hutchins &middot; SV Unladen Swallow 2 &middot; November 2026</p>
+<!-- series-map: written by docs/build_series_toc.py, do not edit -->
+<p class="wip-note" style="border:1px solid var(--border,#d8d5cd);border-left:4px solid var(--accent,#1a5276);border-radius:4px;padding:8px 12px;margin:0 0 28px;font-size:.9rem"><strong>Work in progress.</strong> I still have a figure or two to edit, and my wife hasn&rsquo;t made her full pass yet. Expect changes.</p>
+<svg viewBox="0 0 360 290" role="img" aria-label="Where this paper fits: Communications and Sensors" style="display:block;width:100%;max-width:380px;height:auto;margin:0 auto 32px;font-family:var(--font-body,sans-serif)">
+<text x="180" y="16" text-anchor="middle" font-size="13" style="fill:var(--fg-muted,#5e5c56)">Where this paper fits</text>
+<line x1="95" y1="88" x2="95" y2="112" style="stroke:var(--fg-muted,#8a877e)" stroke-width="1.5"/>
+<line x1="265" y1="88" x2="265" y2="112" style="stroke:var(--fg-muted,#8a877e)" stroke-width="1.5"/>
+<line x1="95" y1="170" x2="95" y2="194" style="stroke:var(--fg-muted,#8a877e)" stroke-width="1.5"/>
+<line x1="265" y1="170" x2="265" y2="194" style="stroke:var(--fg-muted,#8a877e)" stroke-width="1.5"/>
+<line x1="170" y1="141" x2="190" y2="141" style="stroke:var(--fg-muted,#8a877e)" stroke-width="1.5"/>
+<rect x="20" y="30" width="150" height="58" rx="6" style="fill:var(--surface,#fff);stroke:var(--border,#c8c4ba)" stroke-width="1.5"/>
+<text x="95" y="55" text-anchor="middle" font-size="14" font-weight="700" style="fill:var(--fg,#1a1a18)">Power</text>
+<text x="95" y="73" text-anchor="middle" font-size="11" style="fill:var(--fg-muted,#5e5c56)">batteries, solar</text>
+<rect x="190" y="30" width="150" height="58" rx="6" style="fill:var(--accent,#1a5276);stroke:var(--accent,#1a5276)" stroke-width="1.5"/>
+<text x="265" y="55" text-anchor="middle" font-size="14" font-weight="700" style="fill:var(--bg,#faf9f6)">Communications</text>
+<text x="265" y="73" text-anchor="middle" font-size="11" style="fill:var(--bg,#faf9f6)">Starlink, cellular</text>
+<rect x="20" y="112" width="150" height="58" rx="6" style="fill:var(--accent,#1a5276);stroke:var(--accent,#1a5276)" stroke-width="1.5"/>
+<text x="95" y="137" text-anchor="middle" font-size="14" font-weight="700" style="fill:var(--bg,#faf9f6)">Sensors</text>
+<text x="95" y="155" text-anchor="middle" font-size="11" style="fill:var(--bg,#faf9f6)">pumps, engine, tanks</text>
+<rect x="190" y="112" width="150" height="58" rx="6" style="fill:var(--surface,#fff);stroke:var(--border,#c8c4ba)" stroke-width="1.5"/>
+<text x="265" y="137" text-anchor="middle" font-size="14" font-weight="700" style="fill:var(--fg,#1a1a18)">Automation</text>
+<text x="265" y="155" text-anchor="middle" font-size="11" style="fill:var(--fg-muted,#5e5c56)">Pi and rules</text>
+<rect x="20" y="194" width="150" height="58" rx="6" style="fill:var(--surface,#fff);stroke:var(--border,#c8c4ba)" stroke-width="1.5"/>
+<text x="95" y="219" text-anchor="middle" font-size="14" font-weight="700" style="fill:var(--fg,#1a1a18)">Alarms</text>
+<text x="95" y="237" text-anchor="middle" font-size="11" style="fill:var(--fg-muted,#5e5c56)">panel, horns, phones</text>
+<rect x="190" y="194" width="150" height="58" rx="6" style="fill:var(--surface,#fff);stroke:var(--border,#c8c4ba)" stroke-width="1.5"/>
+<text x="265" y="219" text-anchor="middle" font-size="14" font-weight="700" style="fill:var(--fg,#1a1a18)">Running the boat</text>
+<text x="265" y="237" text-anchor="middle" font-size="11" style="fill:var(--fg-muted,#5e5c56)">upkeep, passages</text>
+</svg>
+<!-- /series-map -->
+
+<div class="callout">
+<p><strong>Terms used here</strong></p>
+<ul>
+  <li><strong>AI:</strong> Artificial intelligence; here, Claude, made by Anthropic.</li>
+  <li><strong>HTTPS:</strong> The secure version of the way web pages are fetched.</li>
+  <li><strong>JSON:</strong> A plain-text way of writing structured data that programs can read.</li>
+  <li><strong>UDP:</strong> A simple network message sent without waiting for a reply.</li>
+  <li><strong>SHA-256:</strong> A standard way of scrambling a password so it is never sent in the clear.</li>
+</ul>
+</div>
+
+<h2>What This Paper Is</h2>
+
+<p>A boat automation system behaves better when it knows whether anyone is aboard. Your boat&rsquo;s router already knows which phones are connected, so you can have that with no new hardware.</p>
+<p>This paper covers what we do with it, how we turn a list of connected phones into &ldquo;aboard&rdquo; or &ldquo;ashore&rdquo;, where it gets it wrong, and how to build it. You don&rsquo;t need to have read anything else of ours.</p>
+
+<h2>1. What Knowing Buys You</h2>
+
+<ul>
+  <li><strong>Deterrents when we&rsquo;re away:</strong> With nobody aboard, they arm themselves. Nobody has to remember.</li>
+  <li><strong>No burst hose while we&rsquo;re gone:</strong> With nobody aboard, power to the fresh water pump is cut, so a failed fitting can&rsquo;t pump the tanks into the bilge. The one exception is the watermaker flushing itself, when a valve on its feed opens for the cycle.</li>
+  <li><strong>A lock without a keypad:</strong> The small touch screen at the nav station has no password. It will only end a secured mode when a crew phone is aboard, so a stranger can&rsquo;t quietly silence the theft watch.</li>
+</ul>
+
+<p>Being aboard and the boat&rsquo;s mode are two different things. Walking up the dock to a shop doesn&rsquo;t change the boat from docked to anything else. The watches that belong to the mode stay armed, and the away deterrents arm on top. Coming back disarms nothing by itself.</p>
+<p>Presence doesn&rsquo;t control everything. The dinghy alarm is armed only by its own switch.</p>
+
+<h2>2. From Phones to Aboard</h2>
+
+<p>Every 30 seconds the Raspberry Pi asks the router for its list of devices. Each crew phone has a fixed address, so it can be recognized.</p>
+<p>Phones doze to save power, and a sleeping phone can miss a check. So one miss means nothing: a phone seen at any time in the last ten minutes counts as aboard. After a restart the answer is &ldquo;unknown&rdquo; until ten minutes have passed, so a reboot can&rsquo;t briefly decide you have left.</p>
+<p>A phone isn&rsquo;t the only clue. A tap on a screen aboard counts as someone there for the next two hours, which covers a phone that is off or forgotten. Nobody aboard means both phones gone, no recent tap, the engine stopped and the boat not making way, so a phone dropping off the Wi-Fi at sea changes nothing.</p>
+
+<h2>3. Where It Gets It Wrong</h2>
+
+<p>It&rsquo;s a hint, not a lock. We accept these:</p>
+
+<ul>
+  <li><strong>A phone left on charge aboard:</strong> You count as home while you&rsquo;re out in the dinghy.</li>
+  <li><strong>Wi-Fi reaches beyond the boat:</strong> A phone close by on the dock still counts as aboard.</li>
+  <li><strong>A dead phone, or Wi-Fi off:</strong> You count as ashore while you&rsquo;re below.</li>
+  <li><strong>The wrong network:</strong> A phone on another network reads as ashore. One of ours once joined the chartplotter&rsquo;s.</li>
+</ul>
+
+<p>One rule matters more than the rest: if the router can&rsquo;t be asked, don&rsquo;t keep using the old answer.</p>
+
+<h2>4. How to Do It</h2>
+
+<ul>
+  <li>Reserve a fixed address in the router for each phone. Phones often disguise their hardware address, so check that the reservation holds.</li>
+  <li>Log in to the router from your automation computer and ask for its list of connected devices.</li>
+  <li>Match the addresses and apply the ten minute wait.</li>
+  <li>Feed the result to your rules as one aboard-or-ashore value for each person.</li>
+</ul>
+
+<p>Other routers, including Starlink&rsquo;s own, may offer the same list in their own way. We have only run ours, so check yours. If it can&rsquo;t give a list, your computer can prod the phones itself, which is less reliable with sleeping phones.</p>
+
+<h2>Build Details</h2>
+<p>Ours is a GL.iNet GL-X3000 router, firmware 4. Other makes differ.</p>
+<p><strong>Log in</strong> by sending JSON (a plain text data format) over HTTPS (encrypted web requests) to <code>https://&lt;router&gt;/rpc</code>:</p>
+<ol>
+  <li>Call <code>challenge</code> with your username. It returns a salt, a nonce and an algorithm number.</li>
+  <li>Hash the password with the salt (Unix crypt; 5 means SHA-256, a standard one-way hash). Then take the SHA-256 of <code>username:hashed-password:nonce</code>.</li>
+  <li>Call <code>login</code> with the username and that result. You get a session ID, good for about an hour.</li>
+</ol>
+<p><strong>Ask who is connected:</strong></p>
+<pre><code>{"jsonrpc":"2.0","id":3,"method":"call",
+ "params":["SESSION_ID","clients","get_list",{}]}</code></pre>
+<p>Each entry has a name, address and online flag. If you get error -32000, log in again.</p>
+<p><strong>Our settings:</strong> ask every 30 seconds. Aboard if seen in the last 10 minutes. Unknown for the first 10 minutes after a restart. A crew tap on a screen also counts as aboard for two hours.</p>
+<p><strong>The router&rsquo;s certificate</strong> is self-signed, so our code doesn&rsquo;t check it. Only do that on your own network.</p>
+<p><strong>No device list on your router?</strong> Send an empty UDP (User Datagram Protocol) packet to port 9 on each phone&rsquo;s address, then read <code>/proc/net/arp</code> on a Linux computer.</p>
+
+<h2>5. What We Learned</h2>
+
+<ul>
+  <li>Wait before deciding someone has left.</li>
+  <li>Keep &ldquo;aboard&rdquo; separate from the boat&rsquo;s mode.</li>
+  <li>Give yourself a second clue besides the phone.</li>
+  <li>Never let a stale answer stand.</li>
+</ul>
+
+<p><strong>Go deeper:</strong> <a href="../white-papers/ships-systems-architecture.html"><em>Ship's Systems Architecture: Everything That Talks to Everything Else</em></a>; <a href="../white-papers/rules-in-action.html"><em>The Rules in Action: What the Rules Actually Do All Day</em></a></p>
+
+<!-- series-toc: written by docs/build_series_toc.py, do not edit -->
+<p class="author-note">Lee Hutchins is a veteran systems and database engineer who lives aboard SV Unladen Swallow 2, a 1990 Hylas 51, with his wife. The boat&rsquo;s automation was designed and built with Claude (Anthropic) as the engineering department. Reach Lee through the website at unladenswallow.us. These papers describe what we built and learned on our own boat. They are not instructions, and nothing here has been certified or approved by a standards body or an insurer. Boats and wiring differ, and if you build any of this you are responsible for it. Have anything that touches engines, fuel, batteries or shore power checked by a qualified marine electrician, and never let one alarm take the place of keeping a watch.</p>
+<nav class="series-toc" style="max-width:680px;box-sizing:content-box;margin:48px auto 0;padding:16px 0 32px;border-top:1px solid #c8c4ba;font-size:.9em;line-height:1.5">
+<h2>The Series</h2>
+<p style="font-size:.9em;margin:0 0 8px"><strong>Overview:</strong> no technical background needed. <strong>Build:</strong> make or wire it yourself. <strong>Technical:</strong> how it works inside.</p>
+<h3 style="margin:16px 0 6px">Start here</h3>
+<ul style="margin:0;padding-left:20px">
+<li><a href="../white-papers/automation-system-from-under-500-dollars.html">A Boat Automation System, From Under $500</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Overview</span></li>
+</ul>
+<h3 style="margin:16px 0 6px">The whole system</h3>
+<ul style="margin:0;padding-left:20px">
+<li><a href="../white-papers/ships-automation-architecture.html">Ship's Automation: Architecture, Build, and Lessons Learned</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Technical</span></li>
+<li><a href="../white-papers/ships-systems-architecture.html">Ship's Systems Architecture: Everything That Talks to Everything Else</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Overview</span></li>
+<li><a href="../white-papers/rules-in-action.html">The Rules in Action: What the Rules Actually Do All Day</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Technical</span></li>
+</ul>
+<h3 style="margin:16px 0 6px">The basics</h3>
+<ul style="margin:0;padding-left:20px">
+<li><a href="../white-papers/signals-and-relays-basics.html">Power, Signals and Relays: The Basics</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Overview</span></li>
+</ul>
+<h3 style="margin:16px 0 6px">Build a piece of it</h3>
+<ul style="margin:0;padding-left:20px">
+<li><a href="../white-papers/alarm-panel.html">Build a 29-Channel Marine Alarm Panel for About $200</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Build</span></li>
+<li><a href="../white-papers/anchor-alarm.html">Build a Touchscreen Anchor Alarm for $58</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Build</span></li>
+<li><a href="../white-papers/anchor-watch.html">A Geometric Approach to Anchor Watch: Circle Fitting for Drag Detection</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Technical</span></li>
+<li><a href="../white-papers/waveshare-bus-integration.html">Waveshare Marine Bus Integration: RS-485, RS-422, and CAN on a Sailboat</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Build</span></li>
+<li><a href="../white-papers/pi-protocol-gateway.html">The Pi as Protocol Gateway: Why SignalK Belongs on a Pi, Not Your Cerbo</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Technical</span></li>
+<li><a href="../white-papers/victron-environment.html">The Victron Environment: Architecture, Configuration, and Automation Integration</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Technical</span></li>
+<li><a href="../white-papers/batteries.html">How We Dealt with the Batteries</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Overview</span></li>
+<li><a href="../white-papers/eight-grounds-one-word.html">Eight Grounds, One Word</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Overview</span></li>
+</ul>
+<h3 style="margin:16px 0 6px">Signals from gear you already have</h3>
+<ul style="margin:0;padding-left:20px">
+<li><a href="camera-detection.html">Your Camera Already Knows Who&rsquo;s on the Stern</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Build</span></li>
+<li><strong>Your Router Already Knows Who's Aboard</strong> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Build</span> (you are here)</li>
+<li><a href="dinghy-alarm.html">A $20 Dinghy Alarm That Lets You Sleep</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Build</span></li>
+<li><a href="hall-effect.html">A $20 Clamp That Tells You Everything</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Build</span></li>
+<li><a href="starlink-dish.html">Your Dish Already Knows Why You&rsquo;re Offline</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Build</span></li>
+<li><a href="stereo-enunciator.html">Your Stereo Already Has Speakers Everywhere</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Build</span></li>
+</ul>
+<h3 style="margin:16px 0 6px">Saved history</h3>
+<ul style="margin:0;padding-left:20px">
+<li><a href="../white-papers/what-your-boat-remembers.html">What Your Boat Remembers</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Overview</span></li>
+<li><a href="../white-papers/record-everything.html">Record Everything: Time-Series Data Capture for Vessel Automation</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Technical</span></li>
+</ul>
+<h3 style="margin:16px 0 6px">Running the boat</h3>
+<ul style="margin:0;padding-left:20px">
+<li><a href="../white-papers/maintenance-system.html">Build a Maintenance &amp; Inventory System That Actually Gets Populated</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Overview</span></li>
+<li><a href="../white-papers/automated-pre-departure-briefings.html">Automated Pre-Departure Briefings: Let the AI Do the Research</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Overview</span></li>
+<li><a href="../white-papers/vessel-tracking.html">Vessel Tracking: Why We Built Our Own</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Overview</span></li>
+</ul>
+<h3 style="margin:16px 0 6px">How it was built</h3>
+<ul style="margin:0;padding-left:20px">
+<li><a href="../white-papers/ai-as-engineering-staff.html">AI as Engineering Staff: Building a Boat Automation System with Claude</a> <span style="font-size:.75em;font-weight:600;border:1px solid var(--border,#d8d5cd);border-radius:3px;padding:0 5px;white-space:nowrap;color:var(--fg-muted,#5e5c56)">Overview</span></li>
+</ul>
+</nav>
+<!-- /series-toc -->
+
+
+</body>
+</html>

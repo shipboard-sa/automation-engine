@@ -1,0 +1,181 @@
+"""
+Purpose: Offshore / inshore detection from coast distance.
+Version: v1 (2026-12-12) - first public release
+Scope: PRODUCTION on one boat; offered as is - see the warning in README.md.
+Architecture: rules engine (spec/Engine-Design.md).
+Invocation: imported by the engine; run with python -m engine.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from typing import Any, Callable
+
+from ..adapters.adguard import OffshoreThrottle
+from ..signals import SignalTable
+from .coastal import CoastDataUnavailable, coast_distance_nm
+
+log = logging.getLogger("engine.offshore")
+
+SOURCE = "engine:offshore"
+DEFAULT_PERIOD = 60.0
+DEFAULT_LIMIT_NM = 12.0
+DEFAULT_HYSTERESIS_NM = 2.0
+DEFAULT_RECONCILE_PERIOD = 300.0
+
+
+class OffshoreWatch:
+
+    def __init__(self, cfg: dict | None,
+                 wall: Callable[[], str] | None = None):
+        cfg = cfg or {}
+        self.position_signal: str = cfg.get("position", "sk.position")
+        self.active_signal: str = cfg.get("active_signal", "offshore.active")
+        self.coast_signal: str = cfg.get("coast_signal", "offshore.coast_nm")
+        self.limit_nm: float = float(cfg.get("limit_nm", DEFAULT_LIMIT_NM))
+        self.hysteresis_nm: float = float(cfg.get("hysteresis_nm", DEFAULT_HYSTERESIS_NM))
+        self.period: float = float(cfg.get("period", DEFAULT_PERIOD))
+        self.coastline_path: str | None = cfg.get("coastline_path")
+        self.dry_run: bool = cfg.get("dry_run", True)
+        self.fault_signal: str = cfg.get("fault_signal", "offshore.throttle_fault")
+        self.reconcile_period: float = float(cfg.get("reconcile_period", DEFAULT_RECONCILE_PERIOD))
+
+        self.throttle = OffshoreThrottle(cfg.get("throttle"))
+
+        self._offshore: bool = False
+        self._last_compute: float = 0.0
+        self._last_coast_nm: float | None = None
+        self._events: list[tuple[str, dict]] = []
+        self._ev_lock = threading.Lock()
+        self._last_reconcile: float = 0.0
+        self._fault_reported: bool = False
+        self._wall = wall
+        self._data_missing: bool = False
+
+    def tick(self, table: SignalTable, now: float) -> dict[str, Any]:
+        if now - self._last_compute < self.period:
+            return self._current_signals()
+
+        self._last_compute = now
+
+        r = table.read(self.position_signal, now)
+        if not r.known:
+            return self._current_signals()
+        fix = r.value
+        if not isinstance(fix, dict):
+            return self._current_signals()
+        lat = fix.get("latitude")
+        lon = fix.get("longitude")
+        if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)):
+            return self._current_signals()
+
+        kwargs = {}
+        if self.coastline_path:
+            kwargs["data_path"] = self.coastline_path
+
+        try:
+            coast_nm = coast_distance_nm(lat, lon, **kwargs)
+        except CoastDataUnavailable as e:
+            if not self._data_missing:
+                self._data_missing = True
+                log.error("offshore: %s - holding state (offshore=%s)", e, self._offshore)
+                self._events.append((f"Offshore watch: coastline data unavailable ({e}); holding state",
+                                     {"offshore": self._offshore, "data_missing": True}))
+            return self._current_signals()
+        if self._data_missing:
+            self._data_missing = False
+            log.info("offshore: coastline data available again")
+
+        if coast_nm is None:
+            self._last_coast_nm = None
+            if not self._offshore:
+                self._transition(True, lat, lon, None)
+        else:
+            self._last_coast_nm = coast_nm
+
+            if not self._offshore and coast_nm > self.limit_nm:
+                self._transition(True, lat, lon, coast_nm)
+            elif self._offshore and coast_nm < (self.limit_nm - self.hysteresis_nm):
+                self._transition(False, lat, lon, coast_nm)
+
+        self._maybe_reconcile(now)
+        return self._current_signals()
+
+    def _transition(self, offshore: bool, lat: float, lon: float, coast_nm: float | None) -> None:
+        prev = self._offshore
+        self._offshore = offshore
+        direction = "offshore" if offshore else "inshore"
+        dist_str = f"{coast_nm:.1f} NM from coast" if coast_nm is not None else "outside coverage (open ocean)"
+
+        if self.dry_run:
+            log.info("offshore DRY RUN: would log transition %s -> %s at %.4f, %.4f (%s)",
+                     "offshore" if prev else "inshore", direction, lat, lon, dist_str)
+        else:
+            log.info("offshore: %s -> %s at %.4f, %.4f (%s)",
+                     "offshore" if prev else "inshore", direction, lat, lon, dist_str)
+
+        self._add_event(
+            f"{'Offshore' if offshore else 'Inshore'}: {dist_str} at {lat:.4f}, {lon:.4f}",
+            {"offshore": offshore, "coast_nm": coast_nm, "lat": lat, "lon": lon},
+        )
+
+        self._last_reconcile = self._last_compute
+        threading.Thread(target=self._run_transition, args=(offshore,), name="offshore-throttle", daemon=True).start()
+
+    def _add_event(self, text: str, data: dict) -> None:
+        with self._ev_lock:
+            self._events.append((text, data))
+
+    def _run_transition(self, offshore: bool) -> None:
+        try:
+            (self.throttle.on_offshore if offshore else self.throttle.on_inshore)()
+        except Exception:
+            log.exception("offshore throttle action raised")
+            self.throttle.fault = True
+        self._report_fault_change()
+
+    def _maybe_reconcile(self, now: float) -> None:
+        if self.throttle.dry_run or now - self._last_reconcile < self.reconcile_period:
+            return
+        self._last_reconcile = now
+        threading.Thread(target=self._run_reconcile, args=(self._offshore,), name="offshore-reconcile",
+                         daemon=True).start()
+
+    def _run_reconcile(self, offshore: bool) -> None:
+        try:
+            actions = self.throttle.reconcile(offshore)
+        except Exception:
+            log.exception("offshore throttle reconcile raised")
+            self.throttle.fault = True
+            actions = []
+        for comp, what, ok in actions:
+            self._add_event(f"Offshore throttle reconcile: {comp}: {what} ({'ok' if ok else 'FAILED'})",
+                            {"component": comp, "what": what, "ok": ok, "offshore": offshore})
+        self._report_fault_change()
+
+    def _report_fault_change(self) -> None:
+        fault = bool(self.throttle.fault)
+        if fault == self._fault_reported:
+            return
+        self._fault_reported = fault
+        if fault:
+            self._add_event(
+                f"Offshore throttle FAULT: could not apply/verify the {'offshore' if self._offshore else 'inshore'} "
+                f"state on the router / Syncthing; retrying every {self.reconcile_period:.0f} s",
+                {"fault": True, "offshore": self._offshore})
+        else:
+            self._add_event("Offshore throttle recovered: router matches the engine again",
+                            {"fault": False, "offshore": self._offshore})
+
+    def _current_signals(self) -> dict[str, Any]:
+        result: dict[str, Any] = {self.active_signal: self._offshore,
+                                  self.fault_signal: bool(self.throttle.fault)}
+        if self._last_coast_nm is not None:
+            result[self.coast_signal] = self._last_coast_nm
+        return result
+
+    def drain(self) -> list[tuple[str, dict]]:
+        with self._ev_lock:
+            out, self._events = self._events, []
+        return out

@@ -1,0 +1,31 @@
+# Purpose: Example signal catalog.
+# Version: v1 (2026-12-12)
+# Scope: STANDALONE UTILITY - example
+# Architecture: rules engine data.
+# Invocation: python -m engine run --data examples/runnable
+signals:
+  io.high_water: {max_age: 5s}
+  io.raw_water_flow: {max_age: 5s}
+  sk.engine_rpm: {path: propulsion.main.revolutions, max_age: 10s, scale: 60, unit: rpm}
+  sk.sog: {path: navigation.speedOverGround, max_age: 30s, scale: 1.943844, unit: kn}
+  sk.position: {path: navigation.position, max_age: 30s}   # the offshore watch built-in expects it
+  # The built-ins read the names below whether or not you use them. Nothing feeds them here, so they
+  # read UNKNOWN and the built-ins stay quiet. Point the paths at your own sources or leave them.
+  sk.yanmar_rpm: {path: propulsion.main.revolutions, max_age: 10s, scale: 60, unit: rpm}
+  sk.yanmar_hours: {path: propulsion.main.runTime, max_age: 10m}
+  sk.bms_n2k_v: {path: electrical.batteries.house.voltage, max_age: 30m}
+  sk.cerbo_n2k_v: {path: electrical.batteries.aux.voltage, max_age: 60s}
+  io.salon_bilge_pump_running: {max_age: 30s, derived: true}
+  io.er_bilge_pump_running: {max_age: 30s, derived: true}
+  io.bow_bilge_pump_running: {max_age: 30s, derived: true}
+  starlink.online: {dish: online, period: 30s, max_age: 90s}
+  # Read by GET /departure/readiness.
+  sk.house_soc: {path: electrical.batteries.house.capacity.stateOfCharge, max_age: 5m, scale: 100}
+  sk.fuel_20_level: {path: tanks.fuel.0.currentLevel, max_age: 5m}
+  sk.fuel_21_level: {path: tanks.fuel.1.currentLevel, max_age: 5m}
+  sk.water_22_level: {path: tanks.freshWater.0.currentLevel, max_age: 5m}
+  sk.water_23_level: {path: tanks.freshWater.1.currentLevel, max_age: 5m}
+  sk.starter_yanmar_v: {path: electrical.batteries.starter.voltage, max_age: 5m}
+  sk.starter_genset_v: {path: electrical.batteries.genset.voltage, max_age: 5m}
+  sk.shore_available: {path: electrical.ac.shore.available, max_age: 5m}
+  sk.ais_own_pos: {path: navigation.position, max_age: 5m}

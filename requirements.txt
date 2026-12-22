@@ -1,0 +1,12 @@
+# Purpose: Runtime dependencies of the rules engine.
+# Version: v1 (2026-12-12)
+# Scope: PRODUCTION
+# Architecture: rules engine.
+# Invocation: pip install -r requirements.txt
+PyYAML==6.0.3
+pymodbus==3.15.0
+pyserial==3.5
+fastapi==0.118.0
+uvicorn==0.37.0
+websockets==15.0.1
+tzdata

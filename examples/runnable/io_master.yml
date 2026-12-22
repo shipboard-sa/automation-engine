@@ -1,0 +1,18 @@
+# Purpose: Example I/O table. Invented channels - replace with your own wiring.
+# Version: v1 (2026-12-12)
+# Scope: STANDALONE UTILITY - example
+# Architecture: rules engine data.
+# Invocation: python -m engine run --data examples/runnable
+relays:
+  - {ch: S3-R1, function: engine_stop, class: PROTECT, state: unverified}
+  - {ch: S3-R3, function: heartbeat, class: ASSIST, state: unverified}
+  - {ch: S3-R4, function: horns, class: ASSIST, state: unverified}
+  - {ch: S3-R7, function: blower, class: ASSIST, state: unverified}
+  # The deck and dinghy alarm built-ins always claim these names (horns is above); battery reset too, configured or not.
+  - {ch: S3-R5, function: fusion_stereo_power, class: ASSIST, state: unverified}
+  - {ch: S3-R6, function: train_horn, class: ASSIST, state: unverified}
+  - {ch: S3-R8, function: deck_lights, class: ASSIST, state: unverified}
+  - {ch: S3-R2, function: bmscan_reset, class: ASSIST, state: unverified}
+inputs:
+  - {ch: S1-DI1, function: high_water, state: unverified}
+  - {ch: S1-DI2, function: raw_water_flow, state: unverified}

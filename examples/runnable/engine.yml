@@ -1,0 +1,49 @@
+# Purpose: Example built-in configuration. Everything points at this machine only.
+# Version: v1 (2026-12-12)
+# Scope: STANDALONE UTILITY - example
+# Architecture: rules engine data.
+# Invocation: python -m engine run --data examples/runnable
+annunciation:
+  output: horns
+  sound_on: [EMERGENCY, ALARM]
+heartbeat:
+  output: heartbeat
+  period: 5s
+  pulse: 1s
+  requires: []
+mode:
+  rpm: sk.engine_rpm
+  sog: sk.sog
+api:
+  host: 127.0.0.1
+  port: 8200
+  token_env: ENGINE_API_TOKEN
+signalk:
+  url: http://127.0.0.1:3000
+modbus:
+  transport: tcp
+  host: 127.0.0.1
+  tcp_port: 5020
+  addresses: {S1: 1, S3: 3}
+  write_protect: []
+
+# Phone alerts (run with --notify). Keys and tokens are NEVER written here: each *_env names an environment variable
+# (or a line in the file named by secrets_file). With no Pushover token the section is skipped.
+callhome:
+  token_env: PUSHOVER_APP_TOKEN
+  recipients:
+    - {name: owner, key_env: PUSHOVER_USER_OWNER, min_severity: NOTICE}
+    - {name: crew, key_env: PUSHOVER_USER_CREW, min_severity: ALARM}
+# Backup 1: an ntfy topic (ntfy.sh or your own server). dry_run: true only logs what would be sent.
+ntfy:
+  server_url: https://ntfy.sh
+  topic_env: NTFY_TOPIC
+  dry_run: true
+# Backup 2: SMS through a cellular router with a SIM. The connector is written for GL.iNet 4.x firmware (for example
+# the GL-X3000); another router needs its own connector. dry_run: true only logs what would be sent.
+sms:
+  router_url: https://192.168.8.1
+  password_env: GLINET_ADMIN_PASSWORD
+  recipients:
+    - {name: owner, phone_env: SMS_PHONE_OWNER}
+  dry_run: true
