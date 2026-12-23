@@ -51,6 +51,12 @@ class OffshoreWatch:
         self._last_reconcile: float = 0.0
         self._fault_reported: bool = False
         self._wall = wall
+        self.dish_state_signal: str = cfg.get("dish_state_signal", "starlink.state")
+        self.ocean_states: set[str] = set(cfg.get("ocean_states", ["IN_OCEAN"]))
+        self._gps_off: bool = False
+        self._gps_ok: bool = False
+        self._dish_ocean: bool = False
+        self._last_fix: tuple[float, float] | None = None
         self._data_missing: bool = False
 
     def tick(self, table: SignalTable, now: float) -> dict[str, Any]:
@@ -58,17 +64,46 @@ class OffshoreWatch:
             return self._current_signals()
 
         self._last_compute = now
+        self._gps_ok = False
+        self._tick_gps(table, now)
+        self._combine(table, now)
+        return self._current_signals()
 
+    def _dish_ocean_now(self, table: SignalTable, now: float) -> bool:
+        if not self.ocean_states:
+            return False
+        try:
+            r = table.read(self.dish_state_signal, now)
+        except KeyError:
+            return self._dish_ocean
+        if r.known and isinstance(r.value, str):
+            self._dish_ocean = r.value in self.ocean_states
+        return self._dish_ocean
+
+    def _combine(self, table: SignalTable, now: float) -> None:
+        dish = self._dish_ocean_now(table, now)
+        want = self._gps_off or dish
+        if want != self._offshore:
+            if dish and not self._gps_off:
+                why = f"Starlink dish reports {self.dish_state_signal}={'/'.join(sorted(self.ocean_states))}"
+            else:
+                why = None
+            lat, lon = self._last_fix if self._last_fix else (0.0, 0.0)
+            self._transition(want, lat, lon, self._last_coast_nm, why)
+        if self._gps_ok or dish:
+            self._maybe_reconcile(now)
+
+    def _tick_gps(self, table: SignalTable, now: float) -> None:
         r = table.read(self.position_signal, now)
         if not r.known:
-            return self._current_signals()
+            return
         fix = r.value
         if not isinstance(fix, dict):
-            return self._current_signals()
+            return
         lat = fix.get("latitude")
         lon = fix.get("longitude")
         if not isinstance(lat, (int, float)) or not isinstance(lon, (int, float)):
-            return self._current_signals()
+            return
 
         kwargs = {}
         if self.coastline_path:
@@ -82,31 +117,31 @@ class OffshoreWatch:
                 log.error("offshore: %s - holding state (offshore=%s)", e, self._offshore)
                 self._events.append((f"Offshore watch: coastline data unavailable ({e}); holding state",
                                      {"offshore": self._offshore, "data_missing": True}))
-            return self._current_signals()
+            return
         if self._data_missing:
             self._data_missing = False
             log.info("offshore: coastline data available again")
 
+        self._last_fix = (lat, lon)
+        self._gps_ok = True
         if coast_nm is None:
             self._last_coast_nm = None
-            if not self._offshore:
-                self._transition(True, lat, lon, None)
+            self._gps_off = True
         else:
             self._last_coast_nm = coast_nm
+            if not self._gps_off and coast_nm > self.limit_nm:
+                self._gps_off = True
+            elif self._gps_off and coast_nm < (self.limit_nm - self.hysteresis_nm):
+                self._gps_off = False
 
-            if not self._offshore and coast_nm > self.limit_nm:
-                self._transition(True, lat, lon, coast_nm)
-            elif self._offshore and coast_nm < (self.limit_nm - self.hysteresis_nm):
-                self._transition(False, lat, lon, coast_nm)
-
-        self._maybe_reconcile(now)
-        return self._current_signals()
-
-    def _transition(self, offshore: bool, lat: float, lon: float, coast_nm: float | None) -> None:
+    def _transition(self, offshore: bool, lat: float, lon: float, coast_nm: float | None,
+                    why: str | None = None) -> None:
         prev = self._offshore
         self._offshore = offshore
         direction = "offshore" if offshore else "inshore"
         dist_str = f"{coast_nm:.1f} NM from coast" if coast_nm is not None else "outside coverage (open ocean)"
+        if why:
+            dist_str = f"{why}; {dist_str if coast_nm is not None else 'GPS coast distance unknown'}"
 
         if self.dry_run:
             log.info("offshore DRY RUN: would log transition %s -> %s at %.4f, %.4f (%s)",

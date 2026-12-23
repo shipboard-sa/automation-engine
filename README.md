@@ -232,3 +232,7 @@ control.
 ## License
 
 MIT — see [LICENSE](LICENSE).
+
+## Acknowledgements
+
+See [ACKNOWLEDGEMENTS.md](ACKNOWLEDGEMENTS.md) for the work and ideas that inspired this design.

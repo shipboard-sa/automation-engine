@@ -27,6 +27,7 @@ from .builtins.fill import WatermakerFilling
 from .builtins.hot_water import Refused as HotWaterRefused
 from .builtins.watchkeeper import Refused as WatchRefused
 from .builtins.restock import AlarmUp
+from .builtins.expected import Refused
 from .builtins.mode import MODES, SECURED
 from .arbiter import _io_inputs
 from .core import _cond_signals
@@ -164,6 +165,17 @@ class FillBody(BaseModel):
     tank: str = Field(..., max_length=20)
     on: bool = True
     by: str = Field("", max_length=40)
+
+
+class ExpectedBody(BaseModel):
+    action: str = Field(..., max_length=20)
+    target: str = Field(..., max_length=80)
+    by: str = Field("", max_length=40)
+    channel: str = Field("", max_length=20)
+    why: str = Field("", max_length=120)
+    confirm: str = Field("", max_length=80)
+    low: float | None = None
+    high: float | None = None
 
 
 class RestockBody(BaseModel):
@@ -485,6 +497,25 @@ def make_app(engine, token: str | None, clock: Callable[[], float] = time.monoto
             raise HTTPException(409, str(ex))
         engine.note_tap(who(body.by))
         return engine.hot_water_view(clock())
+
+    @app.get("/expected")
+    async def expected():
+        return engine.expected_view(clock())
+
+    @app.post("/expected")
+    async def set_expected(body: ExpectedBody, kind: str = Depends(mode_writer)):
+        try:
+            res = engine.set_expected(body.action, body.target, clock(), by=who(body.by), channel=body.channel or kind,
+                                      why=body.why, confirm=body.confirm, token=kind, low=body.low, high=body.high)
+        except KeyError:
+            raise HTTPException(400, f"unknown target {body.target!r}")
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except Refused as e:
+            raise HTTPException(409, str(e))
+        if body.action not in ("preview_rule",):
+            engine.note_tap(who(body.by))
+        return res
 
     @app.get("/restock")
     async def restock():

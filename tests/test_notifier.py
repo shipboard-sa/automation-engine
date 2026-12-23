@@ -323,3 +323,146 @@ def test_without_sounds_only_p1_has_the_siren():
     c.on_event(alarm("NOTICE", "WF-004-BOX"))
     step(c)
     assert [m.get("sound") for m in api.sent] == ["siren", None]
+
+
+class StatSms(FakeSms):
+    def __init__(self, down=False):
+        super().__init__()
+        self.down, self.stats = down, {"sent": 0, "failed": 0, "dry_run": 0}
+
+    def send_escalation(self, rule, severity, message, names=None):
+        self.sent.append((rule, severity, message, names))
+        self.stats["failed" if self.down else "sent"] += 1
+
+
+def fb(c, sms=None, dry_run=False, **kw):
+    c.sms = sms
+    c.sms_fallback = {"enabled": True, "dry_run": dry_run, "after_s": 600.0, "max_per_hour": 6, "retry_s": 300.0, **kw}
+    return c
+
+
+def run_to(c, clk, t):
+    clk.t = t
+    step(c)
+
+
+def test_fallback_pushover_down_then_sms_after_threshold_once():
+    clk, api, sms = Clock(), FakePushover(), StatSms()
+    c = fb(ch(api=api, clock=clk), sms)
+    api.offline = True
+    c.on_event(alarm("EMERGENCY"))
+    for t in range(0, 599, 30):
+        run_to(c, clk, t)
+    assert sms.sent == []
+    run_to(c, clk, 620)
+    assert len(sms.sent) == 1
+    rule, sev, msg, names = sms.sent[0]
+    assert rule == "WF-101" and "SMS FALLBACK" in msg and "High water" in msg and names == ["Owner", "Crew"]
+    for t in range(640, 3000, 20):
+        run_to(c, clk, t)
+    assert len(sms.sent) == 1
+    assert len(c.jobs) == 1
+
+
+def test_fallback_pushover_ok_means_no_sms():
+    clk, api, sms = Clock(), FakePushover(), StatSms()
+    c = fb(ch(api=api, clock=clk), sms)
+    c.on_event(alarm("EMERGENCY"))
+    for t in range(0, 1300, 50):
+        run_to(c, clk, t)
+    assert api.sent and sms.sent == []
+
+
+def test_fallback_receiptless_alert_still_falls_back():
+    clk, api, sms = Clock(), FakePushover(), StatSms()
+    c = fb(ch(api=api, clock=clk), sms)
+    api.offline = True
+    c.on_event(alarm("EMERGENCY"))
+    run_to(c, clk, 1)
+    run_to(c, clk, 700)
+    assert c.open == {} and len(sms.sent) == 1
+
+
+def test_fallback_recovery_before_threshold_and_clear_cancel_it():
+    clk, api, sms = Clock(), FakePushover(), StatSms()
+    c = fb(ch(api=api, clock=clk), sms)
+    api.offline = True
+    c.on_event(alarm("EMERGENCY"))
+    run_to(c, clk, 1)
+    run_to(c, clk, 400)
+    api.offline = False
+    run_to(c, clk, 530)
+    run_to(c, clk, 1500)
+    assert api.sent and sms.sent == []
+    c2 = fb(ch(api=FakePushover(), clock=(k2 := Clock())), StatSms())
+    c2.api.offline = True
+    c2.on_event(alarm("EMERGENCY"))
+    run_to(c2, k2, 1)
+    run_to(c2, k2, 300)
+    c2.on_event(Event(301.0, "WF-101", "cleared", False, kind="clear", severity="EMERGENCY"))
+    run_to(c2, k2, 900)
+    assert c2.sms.sent == []
+
+
+def test_fallback_rate_bound_per_hour():
+    clk, api, sms = Clock(), FakePushover(), StatSms()
+    c = fb(ch(api=api, clock=clk), sms, max_per_hour=2)
+    api.offline = True
+    for i in range(4):
+        c.on_event(alarm("EMERGENCY", rule=f"WF-10{i}"))
+    run_to(c, clk, 1)
+    run_to(c, clk, 700)
+    run_to(c, clk, 720)
+    assert len(sms.sent) == 2
+    assert any("SMS fallback held" in n[0] for n in c.engine.notes)
+    run_to(c, clk, 700 + 3600)
+    assert len(sms.sent) == 4
+
+
+def test_fallback_dry_run_sends_nothing_but_logs_and_audits():
+    clk, api, sms = Clock(), FakePushover(), StatSms()
+    rows = []
+    c = fb(ch(api=api, clock=clk), sms, dry_run=True)
+    c.audit = lambda rule, ref, name, status, detail=None: rows.append((rule, name, status))
+    api.offline = True
+    c.on_event(alarm("EMERGENCY"))
+    run_to(c, clk, 1)
+    run_to(c, clk, 700)
+    run_to(c, clk, 800)
+    assert sms.sent == []
+    assert [r for r in rows if r[2] == "sms_fallback_dry_run"] and any("DRY RUN" in n[0] for n in c.engine.notes)
+    assert not [r for r in rows if r[2] == "sms_fallback_dry_run"][2:]
+
+
+def test_fallback_connector_down_retries_later_and_is_audited():
+    clk, api, sms = Clock(), FakePushover(), StatSms(down=True)
+    rows = []
+    c = fb(ch(api=api, clock=clk), sms)
+    c.audit = lambda rule, ref, name, status, detail=None: rows.append(status)
+    api.offline = True
+    c.on_event(alarm("EMERGENCY"))
+    run_to(c, clk, 1)
+    run_to(c, clk, 700)
+    assert len(sms.sent) == 1 and "sms_fallback_failed" in rows
+    run_to(c, clk, 800)
+    assert len(sms.sent) == 1
+    sms.down = False
+    run_to(c, clk, 1010)
+    assert len(sms.sent) == 2 and "sms_fallback_sent" in rows
+
+
+def test_fallback_off_without_config_or_for_non_emergency():
+    clk, api, sms = Clock(), FakePushover(), StatSms()
+    c = ch(api=api, clock=clk)
+    c.sms = sms
+    api.offline = True
+    c.on_event(alarm("EMERGENCY"))
+    run_to(c, clk, 1)
+    run_to(c, clk, 2000)
+    assert sms.sent == []
+    c2 = fb(ch(api=FakePushover(), clock=(k2 := Clock())), StatSms())
+    c2.api.offline = True
+    c2.on_event(alarm("ALARM", rule="WF-102"))
+    run_to(c2, k2, 1)
+    run_to(c2, k2, 2000)
+    assert c2.sms.sent == []

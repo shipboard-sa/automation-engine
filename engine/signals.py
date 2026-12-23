@@ -78,6 +78,9 @@ class SignalTable:
         slot = self._slot(name)
         slot.value, slot.ts, slot.source = value, now, source
 
+    def last_ts(self, name: str) -> float | None:
+        return self._slot(name).ts
+
     def max_age(self, name: str) -> float:
         return self._slot(name).max_age
 

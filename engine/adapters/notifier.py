@@ -116,6 +116,9 @@ class _Job:
     names: list[str] = field(default_factory=list)
     resend_count: int = 0
     image: bytes | None = None
+    queued_at: float | None = None
+    sms_next: float = 0.0
+    sms_held: bool = False
 
 
 @dataclass
@@ -185,6 +188,11 @@ class CallHome:
         self.delivered: set[str] = set()
         self._inflight: _Job | None = None
         self.audit: Callable[..., None] | None = None
+        self.sms_fallback: dict[str, Any] = {"enabled": False, "dry_run": True, "after_s": 600.0,
+                                             "max_per_hour": 6, "retry_s": 300.0}
+        self.fail_since: float | None = None
+        self.sms_fallback_rules: set[str] = set()
+        self.sms_fallback_times: deque[float] = deque()
         self.sms: Any = None
         self.aboard: Callable[[str], bool] | None = None
         self.buzzer_ok: Callable[[], bool] = lambda: False
@@ -253,6 +261,7 @@ class CallHome:
             was_out = ev.source in self.delivered or bool(self._inflight and self._inflight.rule == ev.source)
             dropped = self._drop_unsent(ev.source)
             self.delivered.discard(ev.source)
+            self.sms_fallback_rules.discard(ev.source)
             if ev.severity in ("EMERGENCY", "ALARM"):
                 self._cancel(ev.source)
             names = self.sent_to.pop(ev.source, [])
@@ -339,6 +348,9 @@ class CallHome:
         now = self.clock()
         self._due_backups(now)
         self._summaries()
+        for j in self.jobs:
+            if j.queued_at is None:
+                j.queued_at = now
         while self.jobs and self.jobs[0].next_try <= now:
             job = self.jobs[0]
             call = self.api.send if job.kind == "send" else self.api.cancel
@@ -361,9 +373,12 @@ class CallHome:
                 self._inflight = None
             if res.get("status") == 1:
                 self._remove(job)
+                self.fail_since = None
                 self._done(job, res, now)
                 continue
             if "offline" in res or res.get("http", 500) >= 500 or res.get("http") == 429:
+                if self.fail_since is None:
+                    self.fail_since = now
                 job.attempts += 1
                 job.next_try = now + min(self.backoff_max, self.backoff_min * 2 ** (job.attempts - 1))
                 if job.attempts in (1, 5):
@@ -378,6 +393,9 @@ class CallHome:
             self._audit(job.rule, "clear" if job.severity == "clear" else "alarm", job.names, "failed",
                         {"kind": job.kind, "retrying": False, "error": str(res.get("errors") or res.get("http") or "rejected")})
             self._note(f"{job.kind} {job.rule} REJECTED by Pushover: {res.get('errors') or res}", now, "ALARM")
+        if not self.jobs:
+            self.fail_since = None
+        await self._sms_fallback(now)
         for o in list(self.open.values()):
             if o.next_poll > now:
                 continue
@@ -425,6 +443,56 @@ class CallHome:
                         self.stats["resent"] += 1
                         self._audit(o.rule, "alarm", names, "resent", {"cycle": cycle + 1})
                         self._note(f"{o.rule} {sev} expired - re-sending (cycle {cycle + 1})", now, sev)
+
+    async def _sms_fallback(self, now: float) -> None:
+        cfg = self.sms_fallback
+        if not cfg.get("enabled") or self.fail_since is None:
+            return
+        for job in list(self.jobs):
+            if (job.kind != "send" or job.severity != "EMERGENCY" or job.resend_count or job.rule in self.sms_fallback_rules
+                    or job.queued_at is None or now - job.queued_at < cfg["after_s"] or now < job.sms_next):
+                continue
+            while self.sms_fallback_times and now - self.sms_fallback_times[0] >= 3600.0:
+                self.sms_fallback_times.popleft()
+            if len(self.sms_fallback_times) >= int(cfg["max_per_hour"]):
+                if not job.sms_held:
+                    job.sms_held = True
+                    self._audit(job.rule, "alarm", job.names, "sms_fallback_held", {"why": "hourly SMS bound reached"})
+                    self._note(f"{job.rule} SMS fallback held: {cfg['max_per_hour']} an hour already used", now, "ALARM")
+                continue
+            job.sms_held = False
+            mins = int((now - job.queued_at) // 60)
+            what = f"{job.rule} EMERGENCY - SMS FALLBACK, phone push undelivered {mins} min: {job.fields.get('message', '')}"
+            self.sms_fallback_times.append(now)
+            if cfg.get("dry_run", True):
+                self.sms_fallback_rules.add(job.rule)
+                self._audit(job.rule, "alarm", job.names, "sms_fallback_dry_run", {"undelivered_min": mins})
+                self._note(f"{job.rule} SMS FALLBACK DRY RUN (would SMS {', '.join(job.names)}): {what}", now, "EMERGENCY")
+                continue
+            if not self.sms:
+                job.sms_next = now + cfg["retry_s"]
+                self._audit(job.rule, "alarm", job.names, "sms_fallback_failed", {"error": "no sms connector"})
+                self._note(f"{job.rule} SMS fallback NOT sent: no SMS connector configured", now, "ALARM")
+                continue
+            before = dict(getattr(self.sms, "stats", {}) or {})
+            try:
+                await asyncio.to_thread(self.sms.send_escalation, job.rule, "EMERGENCY", what, job.names)
+            except Exception:
+                log.exception("sms fallback failed for %s", job.rule)
+            after = dict(getattr(self.sms, "stats", {}) or {})
+            if after and (after.get("sent", 0) > before.get("sent", 0) or after.get("dry_run", 0) > before.get("dry_run", 0)):
+                self.sms_fallback_rules.add(job.rule)
+                self._audit(job.rule, "alarm", job.names, "sms_fallback_sent", {"undelivered_min": mins})
+                self._note(f"{job.rule} EMERGENCY undelivered by Pushover {mins} min - SMS fallback sent to {', '.join(job.names)}",
+                           now, "EMERGENCY")
+            elif not after:
+                self.sms_fallback_rules.add(job.rule)
+                self._audit(job.rule, "alarm", job.names, "sms_fallback_sent", {"undelivered_min": mins})
+            else:
+                job.sms_next = now + cfg["retry_s"]
+                self._audit(job.rule, "alarm", job.names, "sms_fallback_failed", {"error": "connector send failed"})
+                self._note(f"{job.rule} SMS fallback FAILED (SMS connector / router unreachable) - retry in {int(cfg['retry_s'])} s",
+                           now, "ALARM")
 
     def _remove(self, job: _Job) -> None:
         if self.jobs and self.jobs[0] is job:

@@ -20,6 +20,7 @@ from .builtins import AisFollow, AisSilent, AisVesselWatch, MissedTap, Annunciat
 from .builtins.night_watch import NightWatch
 from .builtins.fill import FillSessions
 from .builtins.restock import AlarmUp, RestockWatch
+from .builtins.expected import ExpectedMarks, Refused
 from .builtins.hot_water import HotWater
 from .builtins.tap_aboard import TapAboard
 from .builtins.watchkeeper import Watchkeeper, solar_altitude
@@ -29,6 +30,7 @@ from .builtins.bedtime_energy import BedbedtimeEnergy
 from .builtins.starlink_outage_log import StarlinkOutageLog
 from .builtins.hours_feed import HoursFeed
 from .builtins.offshore_watch import OffshoreWatch
+from .builtins.true_wind_shadow import TrueWindShadow
 from .builtins.anchor_zone import AnchorZoneWatch
 from .conditions import Condition, Latch, duration
 from .config import ENGINE_SIGNALS, Config
@@ -181,6 +183,13 @@ class Engine:
         self.night = NightWatch(e.get("night_watch"))
         self.fill = FillSessions(e.get("fill"))
         self.restock = RestockWatch(e.get("restock"))
+        self.expected = ExpectedMarks(e.get("expected"), known, wall=wallclock.now)
+        self._expected_protected_rules = list((e.get("expected") or {}).get(
+            "protected_rules", ["WF-305-SHED-START", "WF-305-SHED-HOUSE", "WF-305-REST-TEST"]))
+        self._suppressed: dict[str, Request] = {}
+        _bad = sorted({sig for d in self.expected.devices.values() for sig in d["signals"]} & self.expected_protected())
+        if _bad:
+            raise ValueError(f"engine.yml expected: device group(s) contain protected signal(s) {_bad}")
         hw = e.get("hot_water") or {}
         self.hot = HotWater(hw)
         self.hot_output: str = hw.get("output", "water_heater_enable")
@@ -201,6 +210,7 @@ class Engine:
         self.route_plan = RoutePlanStore(e.get("route_plan"), wall=wallclock.now)
         self.bmscan_reset = BmsCanReset(e.get("bmscan_reset"), wall=wallclock.now)
         self.offshore = OffshoreWatch(e.get("offshore_watch"), wall=wallclock.now)
+        self.truewind = TrueWindShadow(e.get("true_wind_shadow"))
         self.anchor_zone = AnchorZoneWatch(e.get("anchor_zone"), wall=wallclock.now)
         self.colregs = ColregsWatch(e.get("colregs_watch"), wall=wallclock.now)
         self.ais_vessel_watch = AisVesselWatch(e.get("ais_vessel_watch"), wall=wallclock.now)
@@ -258,6 +268,8 @@ class Engine:
             self._t0 = now
         r = self.table.read(sig, now)
         if r.known:
+            return True
+        if sig in self.expected.marks:
             return True
         spec = self.silent_stopped.get(sig)
         if spec is None:
@@ -800,6 +812,7 @@ class Engine:
             self.table.update(sig, v, now, "engine")
         for text, data in self.offshore.drain():
             out.events.append(Event(now, "builtin:offshore", text, kind="offshore", severity="LOG", data=data))
+        self.truewind.tick(self.table, now)
         for sig, v in self.anchor_zone.tick(self.table, m, now).items():
             self.table.update(sig, v, now, "engine")
         for text, data in self.anchor_zone.drain():
@@ -822,6 +835,9 @@ class Engine:
             self.table.update(f"restock_no.{box}", denied, now, "engine")
         for text, data in self.restock.drain():
             out.events.append(Event(now, "builtin:restock", text, kind="mode", data=data))
+        self.expected.tick(self.table, now)
+        for text, data in self.expected.drain():
+            out.events.append(Event(now, "builtin:expected", text, kind="mode", data=data))
         hot = self.hot.tick(self.table, now, bool(self.image.get(self.hot_output)))
         self.table.update("hot_water", hot, now, "engine")
         self.table.update("aboard.tap", self.tap.tick(), now, "engine")
@@ -894,7 +910,8 @@ class Engine:
             if not self.ready and not waiting:
                 self.ready = True
                 out.events.append(Event(now, "engine", "ready - all live-rule signals fresh", kind="health"))
-            executed = self.arbiter.decide(self.rules.tick(self.table, now, frozenset(waiting)), self.rules, now)
+            reqs = self._mask_requests(self.rules.tick(self.table, now, frozenset(waiting)), now)
+            executed = self.arbiter.decide(reqs, self.rules, now)
             self._forget_quiet_forwards(now)
             self._save_told()
             self._save_state(now)
@@ -920,6 +937,128 @@ class Engine:
             self.daily_log.record_event(ev_dict)
             self.alert_hygiene.record_event(ev_dict)
         return out
+
+    def _masked_rules(self, now: float) -> set[str]:
+        masking = self.expected.masking(self.table, now)
+        if not masking:
+            return set()
+        return {rid for rid, r in self.rules.rules.items() if r.severity != "EMERGENCY" and r.reads & masking}
+
+    def _mask_requests(self, reqs: list[Request], now: float) -> list[Request]:
+        masked = self._masked_rules(now)
+        out: list[Request] = []
+        for q in reqs:
+            if q.kind == "alarm" and q.rule in masked:
+                self._suppressed[q.rule] = q
+                msg = (q.payload.get("message") or "").strip()
+                out.append(Request("event", q.rule, {"what": f"masked (expected): {msg[:120]}"}, q.simulated))
+            else:
+                out.append(q)
+        for rid, a in list(self.ann.active.items()):
+            if rid in masked and not a.simulated:
+                self._suppressed[rid] = Request("alarm", rid, {"severity": a.severity, "message": a.message, "notify": []})
+                out.append(Request("clear", rid, {"severity": a.severity, "why": "masked (expected)"}))
+        for rid, q in list(self._suppressed.items()):
+            r = self.rules.rules.get(rid)
+            if r is None or r.state not in (State.ACTIVE, State.ACKED):
+                del self._suppressed[rid]
+            elif rid not in masked:
+                if not any(x.kind == "alarm" and x.rule == rid for x in out):
+                    out.append(q)
+                del self._suppressed[rid]
+        return out
+
+    def expected_protected(self) -> set[str]:
+        prot = set(self.hb.requires)
+        for rid in self._expected_protected_rules:
+            r = self.rules.rules.get(rid)
+            if r is not None:
+                prot |= set(r.reads) | self.rule_needs(r)
+        return prot
+
+    def _emergency_reads(self) -> set[str]:
+        out: set[str] = set()
+        for r in self.rules.rules.values():
+            if r.severity == "EMERGENCY":
+                out |= set(r.reads)
+        return out
+
+    def _guard_expected(self, signals: list[str], target: str, confirm: str, token: str, excuse: bool = True) -> None:
+        prot = self.expected_protected()
+        bad = sorted(s for s in signals if s in prot)
+        if bad:
+            raise Refused(f"cannot be marked expected down (heartbeat-required or an OK-to-discharge rule input): {', '.join(bad)}")
+        emerg = sorted(s for s in signals if s in self._emergency_reads())
+        if excuse and emerg:
+            if token == "box":
+                raise Refused(f"read by an EMERGENCY rule ({', '.join(emerg)}): only the cockpit may excuse these, with the typed confirm")
+            if confirm != target:
+                raise Refused(f"read by an EMERGENCY rule ({', '.join(emerg)}): its alarm is never quieted, but excusing the input "
+                              f"needs the typed confirm - send confirm = {target!r}")
+
+    def set_expected(self, action: str, target: str, now: float, by: str = "", channel: str = "", why: str = "",
+                     confirm: str = "", token: str = "full", low: float | None = None, high: float | None = None) -> dict:
+        known = set(self.table.names())
+        ex = self.expected
+        ts0 = lambda sigs: {s: self.table.last_ts(s) for s in sigs}
+        if action in ("mark", "unmark"):
+            kind, sigs = ex.resolve(target, known)
+            if action == "mark":
+                self._guard_expected(sigs, target, confirm, token)
+                done = ex.mark(sigs, by, channel, why, target, ts0(sigs))
+            else:
+                done = ex.unmark(sigs, by, "removed by a person")
+            res = {"signals": done}
+        elif action in ("scene_on", "scene_off"):
+            if target not in ex.scenes:
+                raise KeyError(target)
+            if action == "scene_on":
+                sigs = ex.scene_signals(target)
+                self._guard_expected(sigs, target, confirm, token)
+                done = ex.mark(sigs, by, channel, why, f"scene:{target}", ts0(sigs))
+                ex.active_scenes[target] = {"since": ex.wall(), "by": by, "channel": channel,
+                                            "marked": sorted(set(done) | set((ex.active_scenes.get(target) or {}).get("marked", [])))}
+            else:
+                mine = [s for s, m in ex.marks.items() if m.get("via") == f"scene:{target}"]
+                done = ex.unmark(mine, by, f"scene {target} ended")
+                ex.active_scenes.pop(target, None)
+                ex._save()
+            res = {"signals": done}
+        elif action in ("preview_rule", "mark_rule"):
+            r = self.rules.rules.get(target)
+            if r is None:
+                raise KeyError(target)
+            absent = sorted(s for s in r.reads if s in known and s not in ENGINE_SIGNALS and s not in ex.marks
+                            and not self.table.read(s, now).known)
+            if not absent:
+                raise ValueError(f"{target}: none of its inputs is absent - nothing is 'down' to mark (for a live reading "
+                                 f"out of its usual range use a band)")
+            if action == "preview_rule":
+                prot = self.expected_protected()
+                return {"rule": target, "would_mark": absent, "refused": sorted(s for s in absent if s in prot),
+                        "emergency_rule": r.severity == "EMERGENCY", **self.expected_view(now)}
+            self._guard_expected(absent, target, confirm, token)
+            res = {"signals": ex.mark(absent, by, channel, why, f"rule:{target}", ts0(absent))}
+        elif action in ("band", "band_clear"):
+            if target not in known:
+                raise KeyError(target)
+            if action == "band":
+                self._guard_expected([target], target, confirm, token, excuse=False)
+                ex.mark_band(target, low, high, by, channel, why)
+                res = {"signals": [target]}
+            else:
+                res = {"signals": [target] if ex.clear_band(target, by, "removed by a person") else []}
+        else:
+            raise ValueError("action must be mark, unmark, scene_on, scene_off, preview_rule, mark_rule, band or band_clear")
+        for text, data in ex.drain():
+            self._pending.events.append(Event(now, "builtin:expected", text, kind="mode", data=data))
+        return {**res, **self.expected_view(now)}
+
+    def expected_view(self, now: float) -> dict:
+        v = self.expected.view(self.table, now)
+        v["masked_rules"] = sorted(self._masked_rules(now))
+        v["protected"] = sorted(self.expected_protected())
+        return v
 
     def resettable(self) -> frozenset[str]:
         rs = self.rules.rules
@@ -987,6 +1126,7 @@ class Engine:
             "night_watch": self.night.view(),
             "fill": self.fill.view(self.table, now),
             "restock": self.restock_view(),
+            "expected": self.expected_view(now),
             "hot_water": self.hot_water_view(now),
             "watch": self.watch.view(now),
             "starlink_outage": self.starlink_outage.view(),
